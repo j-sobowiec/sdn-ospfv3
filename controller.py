@@ -83,7 +83,6 @@ class OSPFv3Controller(app_manager.RyuApp):
             match=p.OFPMatch()))
 
         punt = [p.OFPActionOutput(ofp.OFPP_CONTROLLER, ofp.OFPCML_NO_BUFFER)]
-        self.flow(dp, 0, {}, punt)
         # OSPFv3 and NDP are control-plane traffic, never data-plane routes.
         self.flow(dp, 300, dict(in_port=router["transit_port"],
                                 eth_type=0x86dd, ip_proto=89), punt)
@@ -183,7 +182,9 @@ class OSPFv3Controller(app_manager.RyuApp):
         pkt = packet.Packet(msg.data)
         ip = pkt.get_protocol(ipv6.ipv6)
 
-        if port == router["transit_port"] and ip is not None and ip.nxt == 89:
+        if (port == router["transit_port"] 
+                and ip is not None 
+                and ip.nxt == 89):
             self.peers[dp.id].receive(msg.data)
             return
         
