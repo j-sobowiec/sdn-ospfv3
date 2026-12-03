@@ -35,13 +35,14 @@ Każdy OVS ma dwie statycznie dobrane reguły `priority=100`:
 Obie reguły wymagają docelowego MAC bramy SDN. Akcje to `dec_ttl`
 (obniżenie IPv6 Hop Limit), `set_field:eth_src` na MAC własnej bramy,
 `set_field:eth_dst` na MAC next-hop/hosta oraz `output` na właściwy port.
-Ruch z LAN do FRR dotyczy globalnych adresów IPv6 `2000::/3` z wyjątkiem
-własnego LAN (priorytet 200 kieruje tę sieć do kontrolera). OSPFv3
+Ruch z LAN do FRR dotyczy globalnych adresów IPv6 `2000::/3`, w tym
+własnego prefiksu LAN, jeśli pakiet spełnia warunki reguły `priority=100`. OSPFv3
 z tranzytu ma osobny `PacketIn` o priorytecie 300, a NDP Neighbor Solicitation
 o priorytecie 250; resztę nieobsłużonych pakietów przejmuje `table-miss`.
 
 Ryu odpowiada na NDP dla `2001:db8:1::1` / `fe80::10` (S1) i
-`2001:db8:2::1` / `fe80::11` (S2), a także na ping do własnej bramy LAN.
+`2001:db8:2::1` / `fe80::11` (S2). Ryu nie odpowiada na ICMPv6 Echo Request
+kierowane do logicznych bram LAN.
 R1/R2/R3 uruchamiają SPF i instalują dynamiczne trasy OSPFv3, natomiast
 **na OVS forwarding jest statycznie zaprogramowany przez Ryu** (next-hop
 R1 dla S1 i R2 dla S2). Nie ma w Ryu dynamicznego przeliczania tras.

@@ -72,10 +72,7 @@ class OSPFv3Controller(app_manager.RyuApp):
         )
 
     def install_control_plane_flows(self, dp, router):
-        """Reset table 0 and punt OSPFv3/NDP/local-LAN traffic to Ryu.
-
-        Order and priorities intentionally match the baseline implementation.
-        """
+        """Reset table 0 and punt OSPFv3/NDP traffic to Ryu."""
         p, ofp = dp.ofproto_parser, dp.ofproto
         dp.send_msg(p.OFPFlowMod(
             datapath=dp, command=ofp.OFPFC_DELETE, table_id=0,
@@ -89,11 +86,7 @@ class OSPFv3Controller(app_manager.RyuApp):
         for port in (router["transit_port"], router["lan_port"]):
             self.flow(dp, 250, dict(in_port=port, eth_type=0x86dd,
                                     ip_proto=58, icmpv6_type=135), punt)
-        self.flow(dp, 200, dict(
-            in_port=router["lan_port"], eth_type=0x86dd,
-            ipv6_dst=(router["lan_prefix"].split("/")[0],
-                      "ffff:ffff:ffff:ffff::")), punt)
-        
+
     def install_ipv6_routes(self, dp, router):
         """Install the two fixed IPv6 forwarding rules for this OVS."""
         p = dp.ofproto_parser
@@ -141,7 +134,7 @@ class OSPFv3Controller(app_manager.RyuApp):
     
     def _icmpv6_frame(self, src_mac, dst_mac, src_ip, dst_ip, hop_limit,
                       icmp_type, icmp_data):
-        """Shared Ethernet/IPv6 framing for gateway replies."""
+        """Build an Ethernet/IPv6 frame for ICMPv6."""
         pkt = packet.Packet()
         pkt.add_protocol(ethernet.ethernet(
             dst=dst_mac, src=src_mac, ethertype=ether_types.ETH_TYPE_IPV6))
@@ -159,12 +152,6 @@ class OSPFv3Controller(app_manager.RyuApp):
         return self._icmpv6_frame(
             local_mac, mac, target, address, 255,
             icmpv6.ND_NEIGHBOR_ADVERT, nd)
-
-    def echo_reply(self, router, mac, address, echo):
-        response = icmpv6.echo(id_=echo.id, seq=echo.seq, data=echo.data)
-        return self._icmpv6_frame(
-            router["lan_mac"], mac, router["lan_gateway"], address,
-            64, 129, response)
 
     @set_ev_cls(ofp_event.EventOFPPacketIn, MAIN_DISPATCHER)
     def packet_in(self, event):
@@ -230,22 +217,3 @@ class OSPFv3Controller(app_manager.RyuApp):
                     ),
                     port
                 )
-
-        elif (icmp.type_ == 128
-                and port == router["lan_port"]
-                and eth.src == router["host_mac"]
-                and ip.src == router["lan_host"]
-                and ip.dst == router["lan_gateway"]
-                and isinstance(icmp.data, icmpv6.echo)):
-
-            self.send_packet(
-                dp.id,
-                self.echo_reply(
-                    router,
-                    eth.src,
-                    ip.src,
-                    icmp.data
-                ),
-                port
-            )
-
