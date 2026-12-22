@@ -37,3 +37,12 @@ dist/
 .DS_Store
 
 /_migracja/
+
+# Dane lokalnych eksperymentów i próby przygotowawcze
+/cpu_ram_results/
+/measure_controller.py
+/badania-ospfv3/
+/research/raw/
+/research/pilotaz/
+*.pcap
+*.pcapng
