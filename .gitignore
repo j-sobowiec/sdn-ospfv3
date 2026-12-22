@@ -27,7 +27,7 @@ dist/
 *.bak
 *.bak_*
 /validation.backup-*/
-# Jednorazowe pliki użyte przy wdrożeniu poprawek z audytu
+# Temporary files from earlier audit fixes
 /FIX_README.md
 /peer_fix.patch
 
@@ -38,7 +38,7 @@ dist/
 
 /_migracja/
 
-# Dane lokalnych eksperymentów i próby przygotowawcze
+# Local experimental data and preparatory runs
 /cpu_ram_results/
 /measure_controller.py
 /badania-ospfv3/
