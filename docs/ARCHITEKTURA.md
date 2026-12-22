@@ -2,64 +2,31 @@
 
 ## Podział odpowiedzialności
 
-1. `topology.py` uruchamia w Containernet routery FRRouting R1–R2–R3
-   połączone w trójkąt oraz dwa OVS i hosty H1/H2/H3. S1 łączy R1 z H1,
-   S2 łączy R2 z H2, a R3 jest bramą H3 przez pasywny interfejs OSPFv3
-   `r3-eth2`. Tranzyty SDN–FRR to `2001:db8:10::/64` i
-   `2001:db8:20::/64`, a sieć R3–H3 to `2001:db8:3::/64`.
-2. `controller.py` to **jeden proces Ryu**, który przechowuje mapy
-   `datapaths[dpid]` i `peers[dpid]`. `PacketIn` identyfikuje nadawcę przez
-   DPID i port, a odpowiednie `PacketOut` oraz reguły `FlowMod` trafiają
-   tylko do tego OVS. Rozłączenie S1 usuwa jedynie jego datapath;
-   ponowne podłączenie zeruje tylko jego `Peer` i reinstaluje jego reguły.
-3. `peer.py` utrzymuje **jednego sąsiada na instancję**, czyli dwie
-   niezależne instancje dla S1–R1 i S2–R2 w obszarze `0.0.0.0`:
-   Hello, DBD, LSR/LSU/LSAck, Dead Interval, retransmisje i LSA.
-4. `packets.py` koduje i weryfikuje OSPFv3 przy użyciu Scapy. Każde
-   wywołanie otrzymuje konfigurację swojego routera z `config.SWITCHES`,
-   dzięki czemu Hello/Router-LSA/Link-LSA/Prefix-LSA używają odpowiednio
-   `10.10.10.10` lub `11.11.11.11` oraz własnych Interface ID i prefiksów
-   LAN `2001:db8:1::/64` lub `2001:db8:2::/64`.
-5. FRRouting (`ospf6d`) na R1, R2 i R3 obsługuje klasyczną domenę
-   OSPFv3, jej LSDB i wyliczanie tras SPF. Ryu nie uruchamia FRRouting.
+1. `topology.py` uruchamia w Containernet rutery FRRouting R1–R2–R3 połączone w trójkąt, dwa przełączniki OVS oraz hosty h1, h2, h3. S1 łączy R1 z h1, S2 łączy R2 z h2, a R3 jest bramą h3 przez pasywny interfejs OSPFv3 `r3-eth2`. Tranzyty SDN–FRR to `2001:db8:10::/64` i `2001:db8:20::/64`, a sieć R3–h3 to `2001:db8:3::/64`.
+2. `controller.py` utrzymuje mapy `datapaths[dpid]` oraz `peers[dpid]` w jednym procesie Ryu. DPID i port pozwalają przypisać PacketIn do odpowiedniego przełącznika. PacketOut i FlowMod trafiają do właściwego OVS. Utrata połączenia S1 usuwa jego datapath; ponowne połączenie resetuje jego Peer i powoduje ponowną instalację reguł. Stan drugiego Peer pozostaje niezależny.
+3. `peer.py` obsługuje jedno sąsiedztwo na instancję: S1–R1 i S2–R2 w obszarze `0.0.0.0`. Zawiera obsługę komunikatów Hello, DBD, LSR, LSU, LSAck oraz mechanizmów czasowych. Parametry w `config.py`: Hello 10 s, Dead Interval 40 s, retransmisja 5 s i odświeżanie LSA 1800 s.
+4. `packets.py` koduje i weryfikuje komunikaty OSPFv3 przy użyciu Scapy oraz generuje Router-LSA, Link-LSA i Intra-Area-Prefix-LSA. Konfiguracja w `config.SWITCHES` określa odrębne Router ID (`10.10.10.10`, `11.11.11.11`), adresy MAC, Interface ID i prefiksy.
+5. FRRouting (`ospf6d`) w R1, R2 i R3 przechowuje LSDB i oblicza trasy algorytmem SPF. Ryu nie uruchamia FRRouting ani nie oblicza tras SPF.
 
-## Przekazywanie IPv6
+## Reguły OpenFlow i NDP
 
-Każdy OVS ma dwie statycznie dobrane reguły `priority=100`:
+Po podłączeniu przełącznika sterownik czyści tablicę 0 i instaluje pięć reguł:
 
-| OVS | LAN → FRR (port 2 → 1) | FRR → LAN (port 1 → 2) |
-| --- | --- | --- |
-| S1 | źródło H1 `2001:db8:1::100`, MAC docelowy R1 | cel H1, MAC docelowy H1 |
-| S2 | źródło H2 `2001:db8:2::100`, MAC docelowy R2 | cel H2, MAC docelowy H2 |
+| Priorytet | Dopasowanie | Akcja |
+|---|---|---|
+| 300 | IPv6, protokół 89, port tranzytowy | Przekazanie do sterownika |
+| 250 | ICMPv6 NS, port tranzytowy lub LAN (dwie reguły) | Przekazanie do sterownika |
+| 100 | Port LAN, MAC bramy LAN, adres źródłowy skonfigurowanego hosta, cel `2000::/3` | Zmniejszenie Hop Limit, zmiana MAC źródła i celu, wyjście do FRR |
+| 100 | Port tranzytowy, MAC bramy tranzytowej, docelowy adres skonfigurowanego hosta | Zmniejszenie Hop Limit, zmiana MAC źródła i celu, wyjście do LAN |
 
-Obie reguły wymagają docelowego MAC bramy SDN. Akcje to `dec_ttl`
-(obniżenie IPv6 Hop Limit), `set_field:eth_src` na MAC własnej bramy,
-`set_field:eth_dst` na MAC next-hop/hosta oraz `output` na właściwy port.
-Ruch z LAN do FRR dotyczy globalnych adresów IPv6 `2000::/3`, w tym
-własnego prefiksu LAN, jeśli pakiet spełnia warunki reguły `priority=100`. OSPFv3
-z tranzytu ma osobny `PacketIn` o priorytecie 300, a NDP Neighbor Solicitation
-o priorytecie 250; resztę nieobsłużonych pakietów przejmuje `table-miss`.
+Reguły nie obejmują dowolnego ruchu IPv6. Aplikacja nie instaluje reguły table-miss.
 
-Ryu odpowiada na NDP dla `2001:db8:1::1` / `fe80::10` (S1) i
-`2001:db8:2::1` / `fe80::11` (S2). Ryu nie odpowiada na ICMPv6 Echo Request
-kierowane do logicznych bram LAN.
-R1/R2/R3 uruchamiają SPF i instalują dynamiczne trasy OSPFv3, natomiast
-**na OVS forwarding jest statycznie zaprogramowany przez Ryu** (next-hop
-R1 dla S1 i R2 dla S2). Nie ma w Ryu dynamicznego przeliczania tras.
-R3 reklamuje klasyczną sieć hosta H3 `2001:db8:3::/64` i jest jej bramą
-`2001:db8:3::1`, dlatego scenariusze H1↔H3 i H2↔H3 sprawdzają osiągalność
-przez klasyczną domenę routingu.
+Sterownik odpowiada na wybrane komunikaty Neighbor Solicitation dotyczące `2001:db8:1::1` i `fe80::10` (S1) oraz `2001:db8:2::1` i `fe80::11` (S2), m.in. weryfikując port, oczekiwany MAC źródłowy i Hop Limit równy 255. Nie implementuje odpowiedzi Echo Reply dla logicznych bram.
+
+Ruting w klasycznej części topologii jest obliczany przez FRRouting; przekazywanie przez OVS odbywa się natomiast na podstawie statycznych reguł zdefiniowanych w aplikacji.
 
 ## Granice implementacji
 
-To demonstracja dla stałej topologii z dwoma OVS, a nie uniwersalny router OSPFv3.
-Negocjacja DBD zakłada rolę Master po stronie Ryu; odbiór zdalnych LSA
-służy przede wszystkim obsłudze żądań i potwierdzeń, **bez kompletnej
-zdalnej LSDB i bez SPF w kontrolerze**. Nie ma obsługi wielu sąsiadów,
-wielu obszarów, DR/BDR, ECMP ani dowolnego wyznaczania tras przez Ryu.
+To demonstrator dla stałej topologii, a nie pełny ruter OSPFv3. Negocjacja DBD zakłada rolę Master po stronie sterownika. Odbiór zdalnych LSA służy realizacji wymiany, żądań i potwierdzeń, bez kompletnej zdalnej LSDB i bez SPF. Nie ma obsługi dowolnej topologii, wielu sąsiadów na logiczny ruter, wielu obszarów czy wyboru DR/BDR.
 
-Wewnętrzny stan `synchronized` w `peer.py` nie jest równoważny
-potwierdzonemu `Full` po stronie FRRouting. Sąsiedztwo, LSDB i trasy
-należy sprawdzać niezależnie przez `vtysh`, tablice routingu systemu, pingi
-oraz liczniki `ovs-ofctl` (procedura: [README](../README.md#walidacja-integracyjna--sześć-osobnych-testów));
-dotychczasowe scenariusze zachowano w [archiwum](../archive/legacy-integration/README.md).
+Wewnętrzny stan `synchronized` w Peer nie jest równoważny potwierdzonemu stanowi Full FRRouting. Stan sąsiedztwa, LSDB, tablice rutingu i ruch IPv6 weryfikuje się niezależnie. Zobacz [metodykę badań](../research/README.md).
