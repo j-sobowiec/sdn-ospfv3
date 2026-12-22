@@ -1,43 +1,45 @@
-# Badania walidacyjne i wydajnościowe
+# Validation and performance evaluation
 
-Badania wykonano 22 grudnia 2026 r. na wersji implementacji [`96b9d97d45f116666ec04b205b50bc7dadbd0e98`](https://github.com/j-sobowiec/sdn-ospfv3/commit/96b9d97d45f116666ec04b205b50bc7dadbd0e98). Gałąź [`thesis-tested`](https://github.com/j-sobowiec/sdn-ospfv3/tree/thesis-tested) zachowuje stan tej wersji. Scenariusze i testy deweloperskie z wcześniejszych etapów projektu nie stanowią wyników tych badań.
+The experiments were conducted on 22 December 2026 using implementation commit [`96b9d97d45f116666ec04b205b50bc7dadbd0e98`](https://github.com/j-sobowiec/sdn-ospfv3/commit/96b9d97d45f116666ec04b205b50bc7dadbd0e98). The [`thesis-tested`](https://github.com/j-sobowiec/sdn-ospfv3/tree/thesis-tested) branch preserves this version. Scenarios and development tests from earlier stages of the project are not part of the experimental results reported here.
 
-Środowisko: Ubuntu, Containernet, Docker, FRRouting, Open vSwitch i Ryu; jedna instancja sterownika, dwa OVS, trzy rutery i trzy hosty. Instrukcja uruchomienia znajduje się w [README](../README.md).
+Environment: Ubuntu, Containernet, Docker, FRRouting, Open vSwitch and Ryu; one controller instance, two OVS switches, three routers and three hosts. See the [main README](../README.md) for startup instructions.
 
-## Badania walidacyjne
+## Validation experiments
 
-| Test | Metodyka i kryterium poprawności |
+| Experiment | Method and success criteria |
 |---|---|
-| W1 – sąsiedztwo | Przechwycenie OSPFv3 na interfejsach `s1-eth1` i `s2-eth1` od uruchamiania topologii; analiza Hello, DBD, LSR, LSU, LSAck. Potwierdzenie i ponowna kontrola stanu Full obu sąsiedztw w R1 i R2. |
-| W2 – LSA i prefiksy | Analiza Router-LSA, Link-LSA i Intra-Area-Prefix-LSA w pliku z W1. Sprawdzenie odpowiednich baz LSDB oraz tras do obu prefiksów LAN SDN w R1, R2 i R3. Obliczanie tras jest zadaniem FRRouting. |
-| W3 – NDP i IPv6 | Odczyt liczników OpenFlow, usunięcie wybranych wpisów NDP i przechwycenie NS/NA; po pięć zapytań Echo między h1–h2, h1–h3 i h2–h3; ponowna kontrola liczników i tablic sąsiadów. Odpowiedź Echo Reply od samej logicznej bramy nie jest kryterium poprawności. |
-| W4a – OpenFlow | Odłączenie S1 od sterownika, kontrola stanu obu sąsiedztw i komunikacji, przywrócenie połączenia S1. Weryfikacja ponownej instalacji reguł i odzyskania komunikacji. |
-| W4b – Dead Interval | Włączenie trybu pasywnego OSPFv3 na r1-eth2 bez odłączania OpenFlow. Weryfikacja wygaśnięcia sąsiedztwa przez sterownik, zachowania sąsiedztwa S2, a następnie przywrócenie aktywnego OSPFv3 i komunikacji. |
+| W1 – adjacency establishment and maintenance | Capture OSPFv3 on `s1-eth1` and `s2-eth1` during topology startup; examine Hello, DBD, LSR, LSU and LSAck messages. Confirm the Full state of both adjacencies on R1 and R2 and check that it is maintained. |
+| W2 – LSAs and prefix propagation | Examine Router-LSA, Link-LSA and Intra-Area-Prefix-LSA in the W1 capture. Verify the corresponding LSDB entries and routes to both SDN LAN prefixes on R1, R2 and R3. Route computation is performed by FRRouting. |
+| W3 – NDP and IPv6 forwarding | Read initial OpenFlow counters, clear selected NDP cache entries and capture NS/NA messages. Send five Echo Requests for each pair h1–h2, h1–h3 and h2–h3, then inspect counters and neighbor caches. Echo Replies from the logical gateway itself are not a success criterion. |
+| W4a – OpenFlow connection failure | Disconnect S1 from the controller, check both adjacencies and IPv6 connectivity, then reconnect S1. Verify rule reinstallation and connectivity recovery. |
+| W4b – Dead Interval | Enable passive OSPFv3 mode on r1-eth2 without disconnecting OpenFlow. Verify that the controller expires the adjacency while S2 remains operational, then restore active OSPFv3 mode and IPv6 connectivity. |
 
-Do analiz użyto Wiresharka (filtr przechwytywania `ip6 proto 89` w badaniach OSPFv3), logów Ryu, poleceń `vtysh`, `ovs-ofctl`, `ovs-vsctl`, `ip -6 neigh` i `ping -6`. Próby przygotowawcze, w tym nieskuteczna próba filtrowania OSPFv3 za pomocą tc, nie są częścią wyników właściwych badań.
+The experiments used Wireshark (capture filter `ip6 proto 89` for OSPFv3), Ryu logs, `vtysh`, `ovs-ofctl`, `ovs-vsctl`, `ip -6 neigh` and `ping -6`. Preparatory runs, including an unsuccessful attempt to filter OSPFv3 with tc, were excluded from the experimental results.
 
-Scenariusz W4a wykonano poleceniem `sh ovs-vsctl del-controller s1` w konsoli Containernet; przywrócenie połączenia: `sh ovs-vsctl set-controller s1 tcp:127.0.0.1:6653`. W4b polegał na konfiguracji `ipv6 ospf6 passive` na r1-eth2 poprzez vtysh, a przywrócenie na `no ipv6 ospf6 passive`. Polecenia dotyczą wyłącznie izolowanego środowiska laboratoryjnego.
+W4a used `sh ovs-vsctl del-controller s1` in the Containernet CLI, followed by `sh ovs-vsctl set-controller s1 tcp:127.0.0.1:6653` to restore the connection. W4b used `ipv6 ospf6 passive` on r1-eth2 through vtysh, followed by `no ipv6 ospf6 passive` to restore OSPFv3 communication. These commands apply only to the isolated laboratory environment.
 
-## Badania wydajnościowe
+## Performance experiments
 
-### P1 – wykorzystanie zasobów sterownika
+### P1 – Controller resource utilization
 
-Próbkowanie CPU i RSS procesu Python uruchamiającego Ryu wykonano za pomocą `pidstat` co sekundę. Zdarzenia w logach sterownika posłużyły do wydzielenia przedziałów czasowych podczas jednej sesji pomiarowej. CPU podano jako procent wykorzystania jednego logicznego procesora (bez normalizacji do wszystkich CPU), RSS w MiB. Przedziały mają różną długość, a wyniki mają charakter opisowy. Dane zbiorcze: [resources_summary.csv](results/resources_summary.csv). Wartości średnie są zaokrąglone.
+CPU and RSS of the Python process running Ryu were sampled once per second using `pidstat`. Controller log events were used to identify time windows within a single measurement session. CPU is expressed as a percentage of one logical CPU (not normalized to all CPUs), and RSS is expressed in MiB. The windows differ in duration, so the results are descriptive. See [resources_summary.csv](results/resources_summary.csv) for the processed data. Mean values are rounded.
 
-### P2 – czasy nawiązywania i odtwarzania sąsiedztwa
+### P2 – Adjacency establishment and recovery times
 
-Wykonano pięć ponownych uruchomień kompletnego środowiska (w każdym zmierzono S1–R1 i S2–R2) oraz dziesięć prób odtworzenia S1–R1 przy zachowaniu S2–R2. Odtwarzanie wywołano przez przełączenie r1-eth2 w tryb pasywny OSPFv3 na około 45 s, potwierdzenie zresetowania sąsiedztwa i przywrócenie aktywnego interfejsu OSPFv3.
+Five complete environment startups were performed (both S1–R1 and S2–R2 were measured in each run), followed by ten S1–R1 recovery trials while S2–R2 remained operational. Recovery trials disabled OSPFv3 communication by configuring r1-eth2 as passive for approximately 45 s, verified that the controller reset the adjacency, and restored active OSPFv3 mode.
 
-Zestawienie [adjacency_times.csv](results/adjacency_times.csv) zawiera pomiary:
+[adjacency_times.csv](results/adjacency_times.csv) contains the following measurements:
 
-- `hello_to_sync_s`: od zalogowania odkrycia sąsiada do wpisu `LSDB synchronized` w aplikacji;
-- `hello_to_observed_full_s`: od odkrycia sąsiada do końca pierwszego zapytania monitorującego, w którym FRRouting zgłosił Full;
-- `dbd_to_sync_ms`: od zalogowania rozpoczęcia wymiany DBD do `LSDB synchronized` (obejmuje też dalsze etapy synchronizacji).
+- `hello_to_sync_s`: from the logged discovery of the neighbor to the `LSDB synchronized` log entry in the application;
+- `hello_to_observed_full_s`: from neighbor discovery to completion of the first monitoring query reporting Full in FRRouting;
+- `dbd_to_sync_ms`: from the logged start of the DBD exchange to `LSDB synchronized`, including subsequent synchronization stages.
 
-Monitor odpytywał FRRouting co około 250 ms przez `show ipv6 ospf6 neighbor json`. Czas zauważenia Full zawiera opóźnienie próbkowania i wykonania zapytania, dlatego nie jest dokładnym znacznikiem przejścia stanu. Dwa pomiary z jednego uruchomienia topologii nie są niezależnymi uruchomieniami.
+The monitor queried FRRouting using `show ipv6 ospf6 neighbor json` approximately every 250 ms. The observed Full timestamp includes sampling and query execution delays, so it is not the exact instant of the state transition. The two measurements obtained from one topology startup do not represent independent environment startups.
 
-## Materiały źródłowe i odtwarzalność
+## Source data and reproducibility
 
-CSV zawierają opracowane wartości z rzeczywistych pomiarów, a nie pełne logi ani przechwycone pakiety. Surowe pliki PCAPNG, logi Ryu i pidstat oraz zapisy monitorowania FRRouting zachowano osobno w dokumentacji badań. Skrypty użyte do automatyzacji (`monitor_full.py`, `cold_start.py`, `recovery.py`) i konfiguracja logowania powstały poza pierwotnym repozytorium; nie są jeszcze dołączone do tej wersji repozytorium.
+The CSV files contain processed values from actual measurements, not complete logs or packet captures. Raw PCAPNG files, Ryu and pidstat logs, and FRRouting monitoring records are retained separately in the research documentation.
 
-Ograniczenia: stała topologia, jedna instancja Ryu, dwa sąsiedztwa, jedna sesja pomiaru zasobów i niewielka liczba powtórzeń czasów. Wyniki nie stanowią pomiaru skalowalności ani dowodu pełnej zgodności z protokołem OSPFv3.
+The original measurement automation was maintained outside the implementation repository: `monitor_full.py` (FRRouting state monitoring), `cold_start.py` (five initial startup trials), `recovery.py` (ten recovery trials), and `logging.conf` (timestamped logging). These files should be preserved as used during the experiments, with any local paths or environment assumptions documented when publishing them. The intended location for the Python scripts is `research/scripts/`, with `logging.conf` in `research/`.
+
+Limitations: a fixed topology, one Ryu instance, two adjacencies, one resource measurement session, and a small number of repeated timing trials. These results do not establish scalability or prove full OSPFv3 compliance.
