@@ -4,7 +4,7 @@ A Ryu (OpenFlow 1.3) application integrating SDN-managed IPv6 networks with FRRo
 
 ## Requirements
 
-Ubuntu, Python 3, Ryu, Eventlet, Scapy, Containernet, Docker, Open vSwitch and an FRRouting image with `ospf6d`. These dependencies must be installed separately.
+A Linux host (tested on Linux Mint 22.1, based on Ubuntu 24.04), Python 3, Ryu, Eventlet, Scapy, Containernet, Docker, Open vSwitch and an FRRouting image with `ospf6d`. These dependencies must be installed separately.
 
 ## Running
 
